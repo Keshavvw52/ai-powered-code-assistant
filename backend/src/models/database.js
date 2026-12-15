@@ -1,36 +1,34 @@
 import initSqlJs from 'sql.js';
-import { readFileSync, writeFileSync, existsSync } from 'fs';
+import bcrypt from 'bcryptjs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { config } from '../config/index.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DB_PATH = join(__dirname, '../../data/app.db');
+const DATA_DIR = join(__dirname, '../../data');
+const DB_PATH = join(DATA_DIR, 'app.db');
+
+export const DEMO_USER = { name: 'Demo User', email: 'demo@example.com', password: 'demo1234' };
 
 let db = null;
 
 export async function initDb() {
   const SQL = await initSqlJs();
+  mkdirSync(DATA_DIR, { recursive: true });
 
-  // Ensure data dir exists
-  const { mkdirSync } = await import('fs');
-  mkdirSync(join(__dirname, '../../data'), { recursive: true });
-
-  if (existsSync(DB_PATH)) {
-    const fileBuffer = readFileSync(DB_PATH);
-    db = new SQL.Database(fileBuffer);
-  } else {
-    db = new SQL.Database();
-  }
+  db = existsSync(DB_PATH) ? new SQL.Database(readFileSync(DB_PATH)) : new SQL.Database();
+  db.run('PRAGMA foreign_keys = ON');
 
   createTables();
+  if (config.seedDemoUser) await seedDemoUser();
   saveDb();
-  console.log(' Database initialized');
+  console.log('Database ready');
   return db;
 }
 
 function saveDb() {
-  const data = db.export();
-  writeFileSync(DB_PATH, Buffer.from(data));
+  writeFileSync(DB_PATH, Buffer.from(db.export()));
 }
 
 function createTables() {
@@ -53,7 +51,7 @@ function createTables() {
       prompt TEXT,
       response TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (user_id) REFERENCES users(id)
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )
   `);
 
@@ -66,51 +64,46 @@ function createTables() {
       code TEXT NOT NULL,
       tags TEXT DEFAULT '[]',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (user_id) REFERENCES users(id)
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )
   `);
 
-  db.run(`
-    CREATE TABLE IF NOT EXISTS sessions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL,
-      token TEXT NOT NULL,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (user_id) REFERENCES users(id)
-    )
-  `);
+  db.run('CREATE INDEX IF NOT EXISTS idx_history_user ON history(user_id, created_at)');
+  db.run('CREATE INDEX IF NOT EXISTS idx_snippets_user ON snippets(user_id, created_at)');
 
-  saveDb();
+  // The old schema had an unused sessions table; drop it.
+  db.run('DROP TABLE IF EXISTS sessions');
 }
 
-export function getDb() {
-  return db;
+async function seedDemoUser() {
+  const existing = queryOne('SELECT id FROM users WHERE email = ?', [DEMO_USER.email]);
+  if (existing) return;
+  const hash = await bcrypt.hash(DEMO_USER.password, config.bcryptRounds);
+  db.run('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)', [DEMO_USER.name, DEMO_USER.email, hash]);
 }
 
-// Helper to run queries and return rows as objects
 export function queryAll(sql, params = []) {
   const stmt = db.prepare(sql);
   stmt.bind(params);
   const rows = [];
-  while (stmt.step()) {
-    rows.push(stmt.getAsObject());
-  }
+  while (stmt.step()) rows.push(stmt.getAsObject());
   stmt.free();
   return rows;
 }
 
 export function queryOne(sql, params = []) {
-  const rows = queryAll(sql, params);
-  return rows[0] || null;
+  return queryAll(sql, params)[0] || null;
 }
 
+/**
+ * Run a write statement and persist to disk.
+ * Returns { changes, lastId }. Both are read *before* exporting, because
+ * sql.js resets last_insert_rowid() to 0 once db.export() runs.
+ */
 export function run(sql, params = []) {
   db.run(sql, params);
+  const changes = db.getRowsModified();
+  const lastId = db.exec('SELECT last_insert_rowid()')[0]?.values[0][0] ?? null;
   saveDb();
-  return db.getRowsModified();
-}
-
-export function getLastInsertId() {
-  const result = db.exec('SELECT last_insert_rowid() as id');
-  return result[0]?.values[0][0];
+  return { changes, lastId };
 }

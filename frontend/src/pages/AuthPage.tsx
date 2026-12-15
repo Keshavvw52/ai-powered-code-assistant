@@ -1,178 +1,130 @@
-// src/pages/AuthPage.tsx
-import React, { useState } from 'react';
-import { Code2, Zap, Shield, GitBranch } from 'lucide-react';
-import { api } from '../lib/api';
-import { useAuthStore } from '../store';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { Logo, Spinner } from '../components/ui';
+import { api } from '../lib/api';
+import { useAuth } from '../store';
 
-export default function AuthPage() {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
-  const [loading, setLoading] = useState(false);
+const DEMO = { email: 'demo@example.com', password: 'demo1234' };
+
+export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [params] = useSearchParams();
+  const setSession = useAuth((s) => s.setSession);
   const [form, setForm] = useState({ name: '', email: '', password: '' });
-  const login = useAuthStore((s) => s.login);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const isLogin = mode === 'login';
+  const from = (location.state as { from?: string } | null)?.from || '/app';
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  useEffect(() => {
+    if (isLogin && params.get('demo') === '1') setForm((f) => ({ ...f, ...DEMO }));
+    setError('');
+  }, [isLogin, params]);
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
+    setError('');
     setLoading(true);
     try {
-      if (mode === 'signup') {
-        const { user, token } = await api.auth.signup(form);
-        login(user, token);
-        toast.success(`Welcome, ${user.name}!`);
-      } else {
-        const { user, token } = await api.auth.login({ email: form.email, password: form.password });
-        login(user, token);
-        toast.success(`Welcome back, ${user.name}!`);
-      }
-    } catch (err: any) {
-      toast.error(err.message);
+      const { user, token } = isLogin
+        ? await api.auth.login({ email: form.email, password: form.password })
+        : await api.auth.signup(form);
+      setSession(user, token);
+      toast.success(isLogin ? `Welcome back, ${user.name.split(' ')[0]}` : 'Account created');
+      navigate(from, { replace: true });
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setLoading(false);
     }
   };
 
+  const update = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setForm((f) => ({ ...f, [key]: e.target.value }));
+
   return (
-    <div className="h-full flex" style={{ background: '#1e1e1e' }}>
-      {/* Left panel - branding */}
-      <div className="hidden lg:flex flex-col justify-between w-1/2 p-12" style={{ background: '#252526', borderRight: '1px solid #3c3c3c' }}>
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: '#007acc' }}>
-            <Code2 size={18} className="text-white" />
-          </div>
-          <span className="font-semibold text-white">AI Code Assistant</span>
-        </div>
+    <div className="flex min-h-full flex-col bg-paper">
+      <header className="mx-auto flex h-14 w-full max-w-6xl items-center px-5 sm:px-8">
+        <Link to="/"><Logo /></Link>
+      </header>
 
-        <div>
-          <h1 className="text-4xl font-bold text-white mb-4 leading-tight">
-            Your AI-powered<br />
-            <span style={{ color: '#007acc' }}>coding companion</span>
+      <main className="flex flex-1 items-start justify-center px-5 pb-20 pt-10 sm:pt-20">
+        <div className="w-full max-w-[380px]">
+          <h1 className="text-2xl font-semibold tracking-[-0.02em] text-ink">
+            {isLogin ? 'Sign in' : 'Create your account'}
           </h1>
-          <p className="text-gray-400 text-base mb-8">
-            Generate, review, explain, test, and translate code across 7 languages with intelligent AI assistance.
+          <p className="mt-2 text-[15px] text-ink-muted">
+            {isLogin ? 'Pick up where you left off. Your tabs are saved in this browser.' : 'Free to use. Your history and snippets are kept with your account.'}
           </p>
 
-          <div className="space-y-4">
-            {[
-              { icon: Zap, label: 'Code Generation', desc: 'Natural language → production code' },
-              { icon: Shield, label: 'Code Review', desc: 'Bugs, security, performance analysis' },
-              { icon: GitBranch, label: 'Multi-Language', desc: 'Python, JS, TS, Go, Java, Rust, C++' },
-            ].map(({ icon: Icon, label, desc }) => (
-              <div key={label} className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded flex items-center justify-center flex-shrink-0 mt-0.5" style={{ background: 'rgba(0,122,204,0.15)', border: '1px solid rgba(0,122,204,0.3)' }}>
-                  <Icon size={14} style={{ color: '#007acc' }} />
-                </div>
-                <div>
-                  <div className="text-sm font-medium text-white">{label}</div>
-                  <div className="text-xs text-gray-500">{desc}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+          <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
+            {!isLogin && (
+              <Field label="Name">
+                <input className="field-light" autoComplete="name" value={form.name} onChange={update('name')} placeholder="Ada Lovelace" required />
+              </Field>
+            )}
+            <Field label="Email">
+              <input className="field-light" type="email" autoComplete="email" value={form.email} onChange={update('email')} placeholder="you@company.com" required />
+            </Field>
+            <Field label="Password" hint={!isLogin ? 'At least 8 characters' : undefined}>
+              <input
+                className="field-light"
+                type="password"
+                autoComplete={isLogin ? 'current-password' : 'new-password'}
+                value={form.password}
+                onChange={update('password')}
+                required
+              />
+            </Field>
 
-        <div className="text-xs text-gray-600 font-mono">
-          Powered by Google Gemini AI
-        </div>
-      </div>
-
-      {/* Right panel - form */}
-      <div className="flex-1 flex items-center justify-center p-8">
-        <div className="w-full max-w-sm">
-          <div className="lg:hidden flex items-center gap-2 mb-8 justify-center">
-            <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: '#007acc' }}>
-              <Code2 size={18} className="text-white" />
-            </div>
-            <span className="font-semibold text-white">AI Code Assistant</span>
-          </div>
-
-          <h2 className="text-xl font-semibold text-white mb-1">
-            {mode === 'login' ? 'Sign in to your account' : 'Create your account'}
-          </h2>
-          <p className="text-sm text-gray-500 mb-6">
-            {mode === 'login'
-              ? "Don't have an account? "
-              : 'Already have an account? '}
-            <button
-              onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}
-              className="hover:underline"
-              style={{ color: '#007acc' }}
-            >
-              {mode === 'login' ? 'Sign up' : 'Sign in'}
-            </button>
-          </p>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'signup' && (
-              <div>
-                <label className="block text-xs text-gray-400 mb-1.5">Full Name</label>
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="your name"
-                  required
-                  className="w-full px-3 py-2 rounded text-sm text-white placeholder-gray-600 focus:outline-none"
-                  style={{ background: '#2d2d2d', border: '1px solid #3c3c3c' }}
-                  onFocus={(e) => e.target.style.borderColor = '#007acc'}
-                  onBlur={(e) => e.target.style.borderColor = '#3c3c3c'}
-                />
+            {error && (
+              <div role="alert" className="rounded-md border border-sev-error/25 bg-sev-error/[0.06] px-3 py-2 text-sm text-[#B4262B]">
+                {error}
               </div>
             )}
-
-            <div>
-              <label className="block text-xs text-gray-400 mb-1.5">Email</label>
-              <input
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                placeholder="you@example.com"
-                required
-                className="w-full px-3 py-2 rounded text-sm text-white placeholder-gray-600 focus:outline-none"
-                style={{ background: '#2d2d2d', border: '1px solid #3c3c3c' }}
-                onFocus={(e) => e.target.style.borderColor = '#007acc'}
-                onBlur={(e) => e.target.style.borderColor = '#3c3c3c'}
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-gray-400 mb-1.5">Password</label>
-              <input
-                type="password"
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                placeholder={mode === 'signup' ? 'Min 8 characters' : '••••••••'}
-                required
-                className="w-full px-3 py-2 rounded text-sm text-white placeholder-gray-600 focus:outline-none"
-                style={{ background: '#2d2d2d', border: '1px solid #3c3c3c' }}
-                onFocus={(e) => e.target.style.borderColor = '#007acc'}
-                onBlur={(e) => e.target.style.borderColor = '#3c3c3c'}
-              />
-            </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2 px-4 rounded text-sm font-medium text-white transition-colors disabled:opacity-50"
-              style={{ background: loading ? '#005a9e' : '#007acc' }}
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-ink text-sm font-medium text-paper transition-colors hover:bg-ink-soft disabled:opacity-60"
             >
-              {loading ? (
-                <span className="flex items-center justify-center gap-2">
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  {mode === 'login' ? 'Signing in...' : 'Creating account...'}
-                </span>
-              ) : (
-                mode === 'login' ? 'Sign In' : 'Create Account'
-              )}
+              {loading && <Spinner />}
+              {isLogin ? 'Sign in' : 'Create account'}
             </button>
           </form>
 
-          <div className="mt-6 p-3 rounded text-xs text-gray-500 font-mono" style={{ background: '#2d2d2d', border: '1px solid #3c3c3c' }}>
-            <div className="text-gray-400 mb-1">Quick test:</div>
-            <div>email: demo@example.com</div>
-            <div>password: demo1234</div>
-          </div>
+          {isLogin && (
+            <button
+              type="button"
+              onClick={() => setForm((f) => ({ ...f, ...DEMO }))}
+              className="mt-3 w-full rounded-md border border-dashed border-rule px-3 py-2.5 text-left text-sm text-ink-muted transition-colors hover:border-ink-faint hover:text-ink"
+            >
+              Just looking? <span className="font-medium text-ink">Fill in the demo account</span>
+            </button>
+          )}
+
+          <p className="mt-8 text-sm text-ink-muted">
+            {isLogin ? 'New here? ' : 'Already have an account? '}
+            <Link to={isLogin ? '/signup' : '/login'} className="font-medium text-ink underline decoration-rule underline-offset-4 hover:decoration-ink">
+              {isLogin ? 'Create an account' : 'Sign in'}
+            </Link>
+          </p>
         </div>
-      </div>
+      </main>
     </div>
+  );
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 flex items-baseline justify-between text-sm font-medium text-ink-soft">
+        {label}
+        {hint && <span className="text-xs font-normal text-ink-faint">{hint}</span>}
+      </span>
+      {children}
+    </label>
   );
 }

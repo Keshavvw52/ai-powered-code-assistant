@@ -7,77 +7,71 @@ import { config } from './config/index.js';
 import { initDb } from './models/database.js';
 
 import authRoutes from './routes/auth.js';
-import generateRoutes from './routes/generate.js';
-import reviewRoutes from './routes/review.js';
-import explainRoutes from './routes/explain.js';
-import documentRoutes from './routes/document.js';
-import testsRoutes from './routes/tests.js';
-import translateRoutes from './routes/translate.js';
-import refactorRoutes from './routes/refactor.js';
+import aiRoutes from './routes/ai.js';
 import snippetsRoutes from './routes/snippets.js';
 import miscRoutes from './routes/misc.js';
 
 const app = express();
-const allowedOrigins = [
-  'http://localhost:5173',
-  'http://localhost:3000',
-];
 
-if (config.frontendUrl) {
-  allowedOrigins.push(config.frontendUrl);
-}
+// Render, Railway, Fly etc. sit behind one proxy hop; needed for correct
+// client IPs in rate limiting.
+app.set('trust proxy', 1);
 
-// Security & middleware
+const allowedOrigins = new Set(['http://localhost:5173', 'http://localhost:4173', ...config.frontendUrls]);
+
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({
   origin(origin, callback) {
-    if (!origin) return callback(null, true);
-    if (allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-    return callback(new Error(`CORS blocked for origin: ${origin}`));
+    // Same-origin / curl requests have no Origin header.
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    return callback(null, false);
   },
-  credentials: true,
 }));
 app.use(express.json({ limit: '2mb' }));
 
-// Rate limiting
-const limiter = rateLimit({ windowMs: 60 * 1000, max: 60, message: { error: 'Too many requests' } });
-const aiLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, message: { error: 'AI rate limit exceeded' } });
-app.use('/api/', limiter);
-app.use('/api/generate', aiLimiter);
-app.use('/api/review', aiLimiter);
-app.use('/api/explain', aiLimiter);
-app.use('/api/document', aiLimiter);
-app.use('/api/tests', aiLimiter);
-app.use('/api/translate', aiLimiter);
-app.use('/api/refactor', aiLimiter);
+const json429 = (message) => (req, res) => res.status(429).json({ error: message });
 
-// Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/generate', generateRoutes);
-app.use('/api/review', reviewRoutes);
-app.use('/api/explain', explainRoutes);
-app.use('/api/document', documentRoutes);
-app.use('/api/tests', testsRoutes);
-app.use('/api/translate', translateRoutes);
-app.use('/api/refactor', refactorRoutes);
+app.use('/api/', rateLimit({
+  windowMs: 60_000, limit: 120, standardHeaders: 'draft-7', legacyHeaders: false,
+  handler: json429('Too many requests. Slow down a little.'),
+}));
+
+const aiPaths = ['/generate', '/review', '/explain', '/document', '/tests', '/translate', '/refactor', '/detect-language'];
+app.use(aiPaths.map((p) => `/api${p}`), rateLimit({
+  windowMs: 60_000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
+  handler: json429('You have hit the AI limit of 20 requests per minute. Try again shortly.'),
+}));
+
+app.use('/api/auth', rateLimit({
+  windowMs: 15 * 60_000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+  handler: json429('Too many sign-in attempts. Try again in a few minutes.'),
+}), authRoutes);
 app.use('/api/snippets', snippetsRoutes);
+app.use('/api', aiRoutes);
 app.use('/api', miscRoutes);
 
-// Global error handler
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+// eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
+  if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Request body is too large' });
+  if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });
   console.error(err);
   res.status(500).json({ error: 'Internal server error' });
 });
 
-// Start
+// Never let a stray rejection take the whole server down.
+process.on('unhandledRejection', (reason) => console.error('[unhandledRejection]', reason));
+
 async function start() {
   await initDb();
   app.listen(config.port, () => {
-    console.log(` Server running on http://localhost:${config.port}`);
-    console.log(` Gemini API key: ${config.geminiApiKey ? ' configured' : ' missing'}`);
+    console.log(`Server listening on http://localhost:${config.port}`);
+    console.log(`Gemini: ${config.geminiApiKey ? `configured (${config.geminiModel})` : 'MISSING GEMINI_API_KEY'}`);
   });
 }
 
-start().catch(console.error);
+start().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
