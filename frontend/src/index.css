@@ -2,79 +2,62 @@
 @tailwind components;
 @tailwind utilities;
 
-html,
-body,
-#root {
-  height: 100%;
-}
-
-body {
-  margin: 0;
-  background-color: #0f172a;
-  color: white;
-  overflow: hidden;
-}
-
-.ambient-noise {
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='0.18'/%3E%3C/svg%3E");
-  opacity: 0.015;
-}
-
-.ambient-grid {
-  background-image:
-    linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
-  background-size: 64px 64px;
-  opacity: 0.22;
-}
-
-.ambient-blob {
-  position: absolute;
-  border-radius: 9999px;
-  filter: blur(150px);
-  pointer-events: none;
-  animation: ambient-float 10s ease-in-out infinite;
-  opacity: 0.9;
-}
-
-.ambient-blob-a {
-  top: -12%;
-  left: 24%;
-  width: 900px;
-  height: 900px;
-  background: rgba(94, 106, 210, 0.22);
-}
-
-.ambient-blob-b {
-  top: 18%;
-  left: -18%;
-  width: 620px;
-  height: 620px;
-  background: rgba(168, 85, 247, 0.13);
-  animation-duration: 12s;
-}
-
-.ambient-blob-c {
-  right: -12%;
-  top: 10%;
-  width: 760px;
-  height: 760px;
-  background: rgba(59, 130, 246, 0.12);
-  animation-duration: 14s;
-}
-
-@keyframes ambient-float {
-  0%, 100% {
-    transform: translateY(0) rotate(0deg);
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-paper text-ink font-sans antialiased;
+    font-feature-settings: 'ss01', 'cv11';
+    text-rendering: optimizeLegibility;
   }
-  50% {
-    transform: translateY(-24px) rotate(1deg);
+  ::selection { background: rgba(232, 89, 12, 0.22); }
+  :focus-visible { outline: 2px solid #E8590C; outline-offset: 2px; }
+  button { -webkit-tap-highlight-color: transparent; }
+}
+
+@layer components {
+  /* Thin, quiet scrollbars inside the product */
+  .scroll-thin { scrollbar-width: thin; scrollbar-color: #34332F transparent; }
+  .scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scroll-thin::-webkit-scrollbar-thumb { background: #34332F; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+
+  .field {
+    @apply w-full rounded-md border border-app-line bg-app-bg px-3 py-2 text-[13px] text-app-text placeholder:text-app-faint
+           transition-colors focus:border-app-strong focus:outline-none;
+  }
+  .field-light {
+    @apply w-full rounded-md border border-rule bg-white px-3 py-2.5 text-sm text-ink placeholder:text-ink-faint
+           shadow-[0_1px_0_rgba(22,21,15,0.03)] transition-colors focus:border-ink-muted focus:outline-none;
+  }
+  .label { @apply mb-1.5 block text-xs font-medium text-app-muted; }
+
+  .code-out {
+    @apply font-mono text-[12.5px] leading-[1.65] text-app-text whitespace-pre;
   }
 }
+
+/* Monaco review markers */
+.review-line-error { background: rgba(229, 72, 77, 0.10); }
+.review-line-warning { background: rgba(226, 163, 54, 0.09); }
+.review-line-info, .review-line-suggestion { background: rgba(91, 155, 213, 0.08); }
+.review-glyph-error, .review-glyph-warning, .review-glyph-info, .review-glyph-suggestion {
+  border-radius: 9999px; margin-left: 6px; width: 6px !important; height: 6px !important; margin-top: 7px;
+}
+.review-glyph-error { background: #E5484D; }
+.review-glyph-warning { background: #E2A336; }
+.review-glyph-info, .review-glyph-suggestion { background: #5B9BD5; }
+.flash-line { background: rgba(232, 89, 12, 0.16); transition: background 0.6s; }
+
+.caret::after {
+  content: '';
+  display: inline-block;
+  width: 7px; height: 14px;
+  margin-left: 1px;
+  vertical-align: -2px;
+  background: #E8590C;
+  animation: caret 1s steps(2) infinite;
+}
+@keyframes caret { 50% { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .ambient-blob {
-    animation: none;
-  }
+  .caret::after { animation: none; }
 }

@@ -1,77 +1,87 @@
-// src/App.tsx
-import React, { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
-import { useAuthStore } from './store';
-import { api } from './lib/api';
-import AuthShellPage from './pages/AuthShellPage';
-import Dashboard from './pages/Dashboard';
-import HomePage from './pages/HomePage';
+import { useAuth } from './store';
+import { api, ApiError, tokenStore } from './lib/api';
+import Landing from './pages/Landing';
+import AuthPage from './pages/AuthPage';
+import { Spinner } from './components/ui';
 
-type GuestView = 'home' | 'login' | 'signup';
-type AppView = 'home' | 'dashboard';
+// The workspace pulls in Monaco; keep it out of the marketing bundle.
+const AppShell = lazy(() => import('./pages/app/AppShell'));
+const Workspace = lazy(() => import('./pages/app/Workspace'));
+const Library = lazy(() => import('./pages/app/Library'));
+const Activity = lazy(() => import('./pages/app/Activity'));
+
+function FullScreenLoader() {
+  return (
+    <div className="flex h-full items-center justify-center bg-app-bg text-app-muted">
+      <Spinner className="h-4 w-4" />
+    </div>
+  );
+}
+
+function RequireAuth({ children }: { children: ReactNode }) {
+  const user = useAuth((s) => s.user);
+  const location = useLocation();
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  return <>{children}</>;
+}
+
+function GuestOnly({ children }: { children: ReactNode }) {
+  const user = useAuth((s) => s.user);
+  return user ? <Navigate to="/app" replace /> : <>{children}</>;
+}
 
 export default function App() {
-  const { isAuthenticated, login, token } = useAuthStore();
-  const [checking, setChecking] = useState(true);
-  const [guestView, setGuestView] = useState<GuestView>('home');
-  const [appView, setAppView] = useState<AppView>('dashboard');
+  const { setUser, logout } = useAuth();
+  const [checking, setChecking] = useState(() => Boolean(tokenStore.get()));
 
+  // Re-validate a stored session once on load.
   useEffect(() => {
-    // Verify stored token on mount
-    if (token) {
-      api.auth.me()
-        .then(({ user }) => {
-          login(user, token);
-          setAppView('dashboard');
-        })
-        .catch(() => useAuthStore.getState().logout())
-        .finally(() => setChecking(false));
-    } else {
-      setChecking(false);
+    if (!tokenStore.get()) {
+      logout();
+      return;
     }
+    api.auth.me()
+      .then(({ user }) => setUser(user))
+      .catch((err) => {
+        // Only drop the session if the server actually rejected it.
+        if (err instanceof ApiError && err.status === 401) logout();
+      })
+      .finally(() => setChecking(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (checking) {
-    return (
-      <div className="h-full flex items-center justify-center" style={{ background: '#1e1e1e' }}>
-        <div className="flex items-center gap-3 text-gray-400">
-          <div className="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-          <span className="font-mono text-sm">Loading AI Code Assistant...</span>
-        </div>
-      </div>
-    );
-  }
+  if (checking) return <FullScreenLoader />;
 
   return (
     <>
       <Toaster
         position="bottom-right"
         toastOptions={{
-          style: { background: '#0f1425', color: '#EDEDEF', border: '1px solid rgba(255,255,255,0.08)', fontSize: '13px' },
-          success: { iconTheme: { primary: '#34d399', secondary: '#0f1425' } },
-          error: { iconTheme: { primary: '#fb7185', secondary: '#0f1425' } },
+          duration: 3000,
+          style: {
+            background: '#1A1A18', color: '#ECEAE4', border: '1px solid #262624',
+            fontSize: '13px', borderRadius: '8px', padding: '8px 12px',
+          },
+          success: { iconTheme: { primary: '#46A758', secondary: '#1A1A18' } },
+          error: { iconTheme: { primary: '#E5484D', secondary: '#1A1A18' } },
         }}
       />
-      {isAuthenticated ? (
-        appView === 'home' ? (
-          <HomePage
-            onGetStarted={() => setAppView('dashboard')}
-            onSignIn={() => setAppView('dashboard')}
-          />
-        ) : (
-          <Dashboard onGoHome={() => setAppView('home')} />
-        )
-      ) : guestView === 'home' ? (
-        <HomePage
-          onGetStarted={() => setGuestView('signup')}
-          onSignIn={() => setGuestView('login')}
-        />
-      ) : (
-        <AuthShellPage
-          initialMode={guestView === 'signup' ? 'signup' : 'login'}
-          onBack={() => setGuestView('home')}
-        />
-      )}
+      <Suspense fallback={<FullScreenLoader />}>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/login" element={<GuestOnly><AuthPage mode="login" /></GuestOnly>} />
+          <Route path="/signup" element={<GuestOnly><AuthPage mode="signup" /></GuestOnly>} />
+          <Route path="/app" element={<RequireAuth><AppShell /></RequireAuth>}>
+            <Route index element={<Workspace />} />
+            <Route path="library" element={<Library />} />
+            <Route path="activity" element={<Activity />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </>
   );
 }

@@ -1,11 +1,9 @@
-// src/types/index.ts
-
 export type Language = 'python' | 'javascript' | 'typescript' | 'go' | 'java' | 'rust' | 'cpp';
 export type Complexity = 'snippet' | 'function' | 'module' | 'boilerplate';
 export type ExplainDepth = 'beginner' | 'intermediate' | 'expert';
 export type IssueSeverity = 'error' | 'warning' | 'info' | 'suggestion';
 export type IssueCategory = 'bug' | 'security' | 'performance' | 'style';
-export type AIPanel = 'generate' | 'review' | 'explain' | 'docs' | 'tests' | 'translate' | 'refactor';
+export type Tool = 'generate' | 'review' | 'explain' | 'docs' | 'tests' | 'translate' | 'refactor';
 
 export interface User {
   id: number;
@@ -18,7 +16,6 @@ export interface EditorTab {
   title: string;
   language: Language;
   content: string;
-  isDirty: boolean;
 }
 
 export interface ReviewIssue {
@@ -43,12 +40,12 @@ export interface ReviewResult {
 export interface ExplainResult {
   overview: string;
   explanation: string;
-  lineAnnotations: Array<{ line: number; endLine?: number; note: string }>;
-  parameters: Array<{ name: string; type: string; description: string }>;
-  returns: string;
-  complexity: { time: string; space: string; notes: string };
-  algorithm: string | null;
-  exampleUsage: string;
+  lineAnnotations?: Array<{ line: number; endLine?: number; note: string }>;
+  parameters?: Array<{ name: string; type: string; description: string }>;
+  returns?: string;
+  complexity?: { time: string; space: string; notes?: string };
+  algorithm?: string | null;
+  exampleUsage?: string;
 }
 
 export interface RefactorSuggestion {
@@ -62,7 +59,7 @@ export interface RefactorSuggestion {
 
 export interface RefactorResult {
   summary: string;
-  metrics: {
+  metrics?: {
     before: { complexity: number; lines: number; nestingDepth: number };
     after: { complexity: number; lines: number; nestingDepth: number };
   };
@@ -83,5 +80,6 @@ export interface HistoryItem {
   action_type: string;
   language: string;
   prompt: string;
+  response?: string;
   created_at: string;
 }
