@@ -1,107 +1,96 @@
-# AI Powered Code Assistant
+# AI Code Assistant
 
-A full-stack AI coding assistant with a React + TypeScript frontend and a Node.js + Express backend powered by Google's Gemini API.
+A browser workspace for reviewing, explaining, documenting, testing, translating and refactoring code, built on Google Gemini.
+
+**Live:** https://ai-powered-code-assistant-eta.vercel.app
 
 ## Features
 
-- Generate code from natural language prompts
-- Review code for bugs, security, performance, and style issues
-- Explain code at beginner, intermediate, and expert depth
-- Generate documentation comments
-- Generate unit tests
-- Translate code between multiple languages
-- Suggest refactorings with before/after improvements
-- Save authenticated user activity history
+| Tool | What you get back |
+| --- | --- |
+| Review | Grade, score out of 100, and findings (bug / security / performance / style) pinned to lines in the editor |
+| Explain | Overview, walkthrough, line notes, parameters, time and space complexity, at beginner, intermediate or expert depth |
+| Generate | Snippet, function, module or scaffold from a prompt, streamed, with follow-up refinement |
+| Tests | A full test file in the language's usual framework (pytest, Jest, Vitest, testing, JUnit 5, cargo test, GoogleTest) |
+| Docs | Doc comments in the native format (docstrings, JSDoc, TSDoc, GoDoc, Javadoc, rustdoc, Doxygen) |
+| Translate | Idiomatic ports between Python, JavaScript, TypeScript, Go, Java, Rust and C++ |
+| Refactor | Before and after suggestions with metrics, applied to the file one at a time |
 
-## Tech Stack
+Also included: multi-tab Monaco editor (tabs persist in the browser), opening local files, a snippet library, and an activity log of past runs.
 
-- Frontend: React, TypeScript, Vite, Tailwind CSS, Zustand, Monaco Editor
-- Backend: Node.js, Express, Zod, SQL.js
-- AI: Google Gemini
+Keyboard: `Ctrl/⌘ + Enter` runs the active tool; `Alt + 1–7` switches tools.
 
-## Project Structure
+## Tech stack
+
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, React Router, Zustand, Monaco Editor
+- **Backend:** Node.js 20+, Express 5, Zod, sql.js (SQLite), JWT auth
+- **AI:** Google Gemini via `@google/genai` (streamed over Server-Sent Events)
+
+## Project structure
 
 ```text
-ai-powered-code-assistant/
-|-- backend/
-|   |-- src/
-|   |   |-- routes/
-|   |   |-- services/
-|   |   |-- prompts/
-|   |   |-- models/
-|   |   |-- middleware/
-|   |   `-- config/
-|   |-- .env.example
-|   |-- package.json
-|   `-- data/
-|-- frontend/
-|   |-- src/
-|   |   |-- components/
-|   |   |-- pages/
-|   |   |-- lib/
-|   |   |-- store/
-|   |   `-- types/
-|   `-- package.json
-`-- README.md
+backend/
+  src/
+    config/        env + constants
+    middleware/    JWT auth
+    models/        sql.js database + demo user seed
+    prompts/       prompt builders per tool
+    routes/        auth, ai (all tools), snippets, history
+    services/      Gemini client (JSON + streaming)
+frontend/
+  src/
+    components/    ui primitives, marketing, workspace (editor, tool panel, tools/)
+    pages/         Landing, AuthPage, app/ (AppShell, Workspace, Library, Activity)
+    lib/           api client, languages, utils
+    store/         auth + workspace state
+  vercel.json      SPA rewrites so deep links work
 ```
 
-## Environment Variables
+## Environment variables
 
-Create `backend/.env` from `backend/.env.example`.
+`backend/.env` (copy from `backend/.env.example`):
 
-Required backend variables:
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | yes | From Google AI Studio |
+| `JWT_SECRET` | yes in production | Server refuses to start in production without it |
+| `FRONTEND_URL` | for deployment | Allowed browser origin(s), comma separated |
+| `GEMINI_MODEL` | no | Defaults to `gemini-2.5-flash` |
+| `PORT` | no | Defaults to `5000` |
+| `SEED_DEMO_USER` | no | `false` disables the `demo@example.com` / `demo1234` account |
+
+`frontend/.env` (only needed when the API is on another domain):
 
 ```env
-GEMINI_API_KEY=your_gemini_api_key_here
-JWT_SECRET=change_this_to_a_long_random_string_in_production
-PORT=5000
-NODE_ENV=development
-FRONTEND_URL=https://your-frontend.vercel.app
+VITE_API_BASE_URL=https://your-backend.onrender.com/api
 ```
 
-Note: the frontend Vite dev server proxies `/api` requests to `http://localhost:5000`.
+In development, Vite proxies `/api` to `http://localhost:5000`.
 
-Create `frontend/.env` from `frontend/.env.example` when deploying the frontend separately.
+## Running locally
 
-Required frontend variables:
-
-```env
-VITE_API_BASE_URL=https://your-render-backend.onrender.com/api
+```bash
+cd backend && npm install && npm run dev
+cd frontend && npm install && npm run dev
 ```
 
-## Local Setup
+Open http://localhost:5173 and sign in with the demo account or create one.
 
-### 1. Install dependencies
+## API
 
-```powershell
-cd backend
-npm install
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/auth/signup`, `/api/auth/login` | | Returns `{ token, user }` |
+| GET | `/api/auth/me` | required | |
+| POST | `/api/review`, `/api/explain`, `/api/refactor` | optional | JSON results |
+| POST | `/api/generate`, `/api/generate/refine`, `/api/document`, `/api/tests`, `/api/translate` | optional | SSE stream by default (`stream: false` for JSON) |
+| GET/POST/DELETE | `/api/snippets` | required | |
+| GET/DELETE | `/api/history`, GET `/api/history/:id` | required | |
+| GET | `/api/health` | | |
 
-cd ..\frontend
-npm install
-```
+Rate limits: 20 AI requests per minute per IP, 30 auth attempts per 15 minutes.
 
-### 2. Start the backend
+## Deployment notes
 
-```powershell
-cd backend
-npm run dev
-```
-
-### 3. Start the frontend
-
-```powershell
-cd frontend
-npm run dev
-```
-
-## Default URLs
-
-- Frontend: `http://localhost:5173`
-- Backend API: `http://localhost:5000`
-
-## Notes
-
-- `backend/.env` is ignored and should never be committed.
-- Local database files in `backend/data/` are ignored.
-- Built frontend assets and `node_modules` are ignored.
+- The frontend deploys to Vercel as a static SPA. `frontend/vercel.json` rewrites every route to `index.html`.
+- The backend stores data in `backend/data/app.db` (SQLite via sql.js). On hosts with an ephemeral filesystem, such as Render's free tier, **accounts, snippets and history reset on every redeploy or restart**. Attach a persistent disk mounted at `backend/data` (or move to a hosted database) if you need them to stick.

@@ -1,39 +1,41 @@
-// src/routes/auth.js
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { config } from '../config/index.js';
-import { queryOne, run, getLastInsertId } from '../models/database.js';
+import { queryOne, run } from '../models/database.js';
 import { authenticate } from '../middleware/auth.js';
 
 const router = Router();
 
+const email = z.string().trim().toLowerCase().email('Enter a valid email address');
+
 const signupSchema = z.object({
-  name: z.string().min(2).max(100),
-  email: z.string().email(),
-  password: z.string().min(8),
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
+  email,
+  password: z.string().min(8, 'Password must be at least 8 characters').max(200),
 });
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
+  email,
+  password: z.string().min(1, 'Enter your password'),
 });
+
+const signToken = (userId) => jwt.sign({ userId }, config.jwtSecret, { expiresIn: config.jwtExpiry });
 
 router.post('/signup', async (req, res) => {
   const parsed = signupSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
 
   const { name, email, password } = parsed.data;
-  const existing = queryOne('SELECT id FROM users WHERE email = ?', [email]);
-  if (existing) return res.status(409).json({ error: 'Email already registered' });
+  if (queryOne('SELECT id FROM users WHERE email = ?', [email])) {
+    return res.status(409).json({ error: 'An account with this email already exists' });
+  }
 
   const passwordHash = await bcrypt.hash(password, config.bcryptRounds);
-  run('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)', [name, email, passwordHash]);
-  const userId = getLastInsertId();
+  const { lastId } = run('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)', [name, email, passwordHash]);
 
-  const token = jwt.sign({ userId }, config.jwtSecret, { expiresIn: config.jwtExpiry });
-  res.status(201).json({ token, user: { id: userId, name, email } });
+  res.status(201).json({ token: signToken(lastId), user: { id: lastId, name, email } });
 });
 
 router.post('/login', async (req, res) => {
@@ -42,13 +44,10 @@ router.post('/login', async (req, res) => {
 
   const { email, password } = parsed.data;
   const user = queryOne('SELECT * FROM users WHERE email = ?', [email]);
-  if (!user) return res.status(401).json({ error: 'Invalid credentials' });
+  const valid = user && (await bcrypt.compare(password, user.password_hash));
+  if (!valid) return res.status(401).json({ error: 'Incorrect email or password' });
 
-  const valid = await bcrypt.compare(password, user.password_hash);
-  if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
-
-  const token = jwt.sign({ userId: user.id }, config.jwtSecret, { expiresIn: config.jwtExpiry });
-  res.json({ token, user: { id: user.id, name: user.name, email: user.email } });
+  res.json({ token: signToken(user.id), user: { id: user.id, name: user.name, email: user.email } });
 });
 
 router.get('/me', authenticate, (req, res) => {
